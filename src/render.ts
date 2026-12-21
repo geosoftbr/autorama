@@ -1,9 +1,19 @@
 import type { ZoneState } from './input';
 import { LIGHT_INTERVAL, type Race } from './race';
-import { buildTrack, poseAt, samplePoints, trackBounds, type Lane, type Pose, type Track } from './track/geometry';
+import {
+  centerLane,
+  poseAt,
+  samplePath,
+  samplePoints,
+  segmentAt,
+  trackBounds,
+  type Lane,
+  type Pose,
+  type Track,
+} from './track/geometry';
 
-export const CAR_COLORS = ['#e63946', '#2f80ed'];
-const CAR_DARK = ['#8d1c26', '#174a8f'];
+export const CAR_COLORS = ['#e63946', '#2f80ed', '#ffd166', '#2bd96b'];
+const CAR_DARK = ['#8d1c26', '#174a8f', '#a3780f', '#137a3a'];
 /** Largura do medidor de acelerador (px). */
 const METER_W = 46;
 
@@ -30,6 +40,8 @@ export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly center: Lane;
   private bg: HTMLCanvasElement | null = null;
+  /** Pontes, desenhadas por cima dos carros que passam embaixo. */
+  private bridges: HTMLCanvasElement | null = null;
   private dpr = 1;
   private w = 0;
   private h = 0;
@@ -42,7 +54,7 @@ export class Renderer {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Canvas 2D indisponível');
     this.ctx = ctx;
-    this.center = buildTrack({ ...track.def, laneOffsets: [0] }).lanes[0];
+    this.center = centerLane(track.def);
   }
 
   /** Ajusta o canvas à tela e encaixa a pista entre os medidores. */
@@ -66,19 +78,30 @@ export class Renderer {
     this.scale = Math.max(0.1, Math.min(sx, sy));
     this.ox = (left + right) / 2 - ((b.minX + b.maxX) / 2) * this.scale;
     this.oy = (top + bottom) / 2 - ((b.minY + b.maxY) / 2) * this.scale;
-    this.bg = this.renderStatic();
+    this.bg = this.renderGround();
+    this.bridges = this.renderBridges();
   }
 
   draw(race: Race, hud: HudInfo): void {
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (this.bg) ctx.drawImage(this.bg, 0, 0);
+    // Camadas: carros no chão, pontes, carros na ponte, carros voando fora da pista.
+    const layer = (i: number) => {
+      const car = race.state.cars[i];
+      if (car.off) return 2;
+      return segmentAt(race.track.lanes[car.lane], race.laneS(car)).level;
+    };
+    const cars = race.state.cars.map((_, i) => i);
     this.worldTransform(ctx);
-    // Carros fora da pista por cima dos que estão na pista.
-    const order = race.state.cars
-      .map((_, i) => i)
-      .sort((a, b) => Number(!!race.state.cars[a].off) - Number(!!race.state.cars[b].off));
-    for (const i of order) this.drawCar(race, i);
+    for (const i of cars) if (layer(i) === 0) this.drawCar(race, i);
+    if (this.bridges) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.bridges, 0, 0);
+      this.worldTransform(ctx);
+    }
+    for (const i of cars) if (layer(i) === 1) this.drawCar(race, i);
+    for (const i of cars) if (layer(i) === 2) this.drawCar(race, i);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawHud(race, hud);
   }
@@ -87,19 +110,16 @@ export class Renderer {
     ctx.setTransform(this.dpr * this.scale, 0, 0, this.dpr * this.scale, this.dpr * this.ox, this.dpr * this.oy);
   }
 
-  private path(ctx: CanvasRenderingContext2D, pts: Pose[]): void {
-    ctx.beginPath();
-    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-    ctx.closePath();
-  }
-
-  /** Mesa, pista, trilhos e linha de chegada: desenhados uma vez por tamanho de tela. */
-  private renderStatic(): HTMLCanvasElement {
+  private newCanvas(): { c: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
     const c = document.createElement('canvas');
     c.width = this.canvas.width;
     c.height = this.canvas.height;
-    const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+    return { c, ctx: c.getContext('2d') as CanvasRenderingContext2D };
+  }
 
+  /** Mesa e pista no chão (a pista inteira; as pontes são desenhadas por cima depois). */
+  private renderGround(): HTMLCanvasElement {
+    const { c, ctx } = this.newCanvas();
     const grad = ctx.createRadialGradient(c.width / 2, c.height / 2, 0, c.width / 2, c.height / 2, Math.max(c.width, c.height) * 0.7);
     grad.addColorStop(0, '#2d5a3d');
     grad.addColorStop(1, '#15301f');
@@ -107,59 +127,35 @@ export class Renderer {
     ctx.fillRect(0, 0, c.width, c.height);
 
     this.worldTransform(ctx);
+    drawSurface(
+      ctx,
+      this.track,
+      [samplePoints(this.center, 3)],
+      this.track.lanes.map((lane) => [samplePoints(lane, 3)]),
+      false,
+    );
+    this.drawFinishLine(ctx);
+    return c;
+  }
+
+  /** Trechos em nível 1, num canvas transparente; null se a pista não tem ponte. */
+  private renderBridges(): HTMLCanvasElement | null {
+    const centerParts = levelRanges(this.center).map(([a, b]) => samplePath(this.center, a, b, 3));
+    if (centerParts.length === 0) return null;
+    const { c, ctx } = this.newCanvas();
+    this.worldTransform(ctx);
+    drawSurface(
+      ctx,
+      this.track,
+      centerParts,
+      this.track.lanes.map((lane) => levelRanges(lane).map(([a, b]) => samplePath(lane, a, b, 3))),
+      true,
+    );
+    return c;
+  }
+
+  private drawFinishLine(ctx: CanvasRenderingContext2D): void {
     const def = this.track.def;
-    const pts = samplePoints(this.center, 3);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    // Sombra
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.lineWidth = def.width + 16;
-    ctx.save();
-    ctx.translate(2, 3);
-    this.path(ctx, pts);
-    ctx.stroke();
-    ctx.restore();
-
-    // Zebra: branco com tracejado vermelho
-    ctx.strokeStyle = '#f1f1f1';
-    ctx.lineWidth = def.width + 9;
-    this.path(ctx, pts);
-    ctx.stroke();
-    ctx.strokeStyle = '#d62828';
-    ctx.lineCap = 'butt';
-    ctx.setLineDash([10, 10]);
-    this.path(ctx, pts);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.lineCap = 'round';
-
-    // Asfalto
-    ctx.strokeStyle = '#3b3d42';
-    ctx.lineWidth = def.width;
-    this.path(ctx, pts);
-    ctx.stroke();
-
-    // Trilhos de cada faixa
-    this.track.lanes.forEach((lane, i) => {
-      const lp = samplePoints(lane, 3);
-      ctx.strokeStyle = '#b8bcc4';
-      ctx.lineWidth = 7;
-      this.path(ctx, lp);
-      ctx.stroke();
-      ctx.strokeStyle = '#111';
-      ctx.lineWidth = 3;
-      this.path(ctx, lp);
-      ctx.stroke();
-      ctx.strokeStyle = CAR_COLORS[i];
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = 0.8;
-      this.path(ctx, lp);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    });
-
-    // Linha de chegada quadriculada
     const fin = poseAt(this.center, def.startLineAt);
     ctx.save();
     ctx.translate(fin.x, fin.y);
@@ -173,7 +169,6 @@ export class Renderer {
       }
     }
     ctx.restore();
-    return c;
   }
 
   private drawCar(race: Race, i: number): void {
@@ -338,4 +333,135 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.arcTo(x, y + h, x, y, rr);
   ctx.arcTo(x, y, x + w, y, rr);
   ctx.closePath();
+}
+
+function tracePath(ctx: CanvasRenderingContext2D, pts: Pose[], closed: boolean): void {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  if (closed) ctx.closePath();
+}
+
+/** Trechos contínuos em nível 1 (ponte) de uma faixa, como pares [início, fim]. */
+function levelRanges(lane: Lane): [number, number][] {
+  const out: [number, number][] = [];
+  for (const seg of lane.segments) {
+    if (seg.level !== 1) continue;
+    const last = out[out.length - 1];
+    if (last && Math.abs(last[1] - seg.s0) < 1e-6) last[1] = seg.s0 + seg.length;
+    else out.push([seg.s0, seg.s0 + seg.length]);
+  }
+  return out;
+}
+
+/**
+ * Desenha asfalto, bordas e trilhos.
+ * No chão (`bridge` falso) a borda é a zebra; na ponte é uma mureta cinza com sombra maior.
+ */
+function drawSurface(
+  ctx: CanvasRenderingContext2D,
+  track: Track,
+  centerParts: Pose[][],
+  laneParts: Pose[][][],
+  bridge: boolean,
+): void {
+  const width = track.def.width;
+  const closed = !bridge;
+  const strokeAll = (parts: Pose[][]) => {
+    for (const pts of parts) {
+      tracePath(ctx, pts, closed);
+      ctx.stroke();
+    }
+  };
+  ctx.lineJoin = 'round';
+  ctx.lineCap = bridge ? 'butt' : 'round';
+
+  // Sombra
+  ctx.strokeStyle = bridge ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = width + 16;
+  ctx.save();
+  ctx.translate(bridge ? 7 : 2, bridge ? 10 : 3);
+  strokeAll(centerParts);
+  ctx.restore();
+
+  if (bridge) {
+    // Mureta
+    ctx.strokeStyle = '#9aa0a8';
+    ctx.lineWidth = width + 10;
+    strokeAll(centerParts);
+    ctx.strokeStyle = '#c9ced6';
+    ctx.lineWidth = width + 6;
+    strokeAll(centerParts);
+  } else {
+    // Zebra: branco com tracejado vermelho
+    ctx.strokeStyle = '#f1f1f1';
+    ctx.lineWidth = width + 9;
+    strokeAll(centerParts);
+    ctx.strokeStyle = '#d62828';
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([10, 10]);
+    strokeAll(centerParts);
+    ctx.setLineDash([]);
+    ctx.lineCap = 'round';
+  }
+
+  // Asfalto
+  ctx.strokeStyle = bridge ? '#45474d' : '#3b3d42';
+  ctx.lineWidth = width;
+  strokeAll(centerParts);
+
+  // Trilhos de cada faixa
+  laneParts.forEach((parts, i) => {
+    ctx.strokeStyle = '#b8bcc4';
+    ctx.lineWidth = 7;
+    strokeAll(parts);
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3;
+    strokeAll(parts);
+    ctx.strokeStyle = CAR_COLORS[i % CAR_COLORS.length];
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 0.8;
+    strokeAll(parts);
+    ctx.globalAlpha = 1;
+  });
+}
+
+/** Miniatura da pista (para a tela de seleção), encaixada no canvas. */
+export function drawThumbnail(canvas: HTMLCanvasElement, track: Track): void {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = canvas.clientWidth || canvas.width;
+  const h = canvas.clientHeight || canvas.height;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const b = trackBounds(track, 6);
+  const scale = Math.min(w / (b.maxX - b.minX), h / (b.maxY - b.minY));
+  const ox = w / 2 - ((b.minX + b.maxX) / 2) * scale;
+  const oy = h / 2 - ((b.minY + b.maxY) / 2) * scale;
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+  const center = centerLane(track.def);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#f1f1f1';
+  ctx.lineWidth = track.def.width + 10;
+  tracePath(ctx, samplePoints(center, 6), true);
+  ctx.stroke();
+  ctx.strokeStyle = '#3b3d42';
+  ctx.lineWidth = track.def.width;
+  tracePath(ctx, samplePoints(center, 6), true);
+  ctx.stroke();
+  // Pontes por cima, com mureta
+  for (const [a, b2] of levelRanges(center)) {
+    const pts = samplePath(center, a, b2, 6);
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = '#c9ced6';
+    ctx.lineWidth = track.def.width + 10;
+    tracePath(ctx, pts, false);
+    ctx.stroke();
+    ctx.strokeStyle = '#45474d';
+    ctx.lineWidth = track.def.width;
+    tracePath(ctx, pts, false);
+    ctx.stroke();
+  }
 }

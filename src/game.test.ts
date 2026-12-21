@@ -28,9 +28,29 @@ describe('pista', () => {
     }
   });
 
-  it('no oito, as duas faixas têm o mesmo comprimento', () => {
-    const [a, b] = track.lanes;
-    expect(a.length).toBeCloseTo(b.length, 6);
+  it.each(TRACKS.map((d) => [d.nome, d] as const))('%s: todas as faixas têm o mesmo comprimento', (_, def) => {
+    const lanes = buildTrack(def).lanes;
+    for (const lane of lanes) expect(lane.length).toBeCloseTo(lanes[0].length, 6);
+  });
+
+  it.each(TRACKS.map((d) => [d.nome, d] as const))('%s: a largada fica numa reta, igual em todas as faixas', (_, def) => {
+    const t = buildTrack(def);
+    for (const lane of t.lanes) {
+      const seg = segmentAt(lane, def.startLineAt);
+      expect(seg.kind).toBe('straight');
+      expect(seg.s0).toBe(0);
+    }
+  });
+
+  it('acha os cruzamentos de cada pista', () => {
+    const count = (id: string) => {
+      const t = buildTrack(TRACKS.find((d) => d.id === id)!);
+      return { chao: t.crossings.filter((c) => !c.bridge).length, ponte: t.crossings.filter((c) => c.bridge).length };
+    };
+    expect(count('oito')).toEqual({ chao: 2, ponte: 0 });
+    expect(count('oval')).toEqual({ chao: 2, ponte: 0 });
+    expect(count('viaduto')).toEqual({ chao: 0, ponte: 2 });
+    expect(count('grande')).toEqual({ chao: 12, ponte: 0 });
   });
 
   it('segmentAt dá a volta na pista', () => {
@@ -93,6 +113,56 @@ describe('corrida', () => {
   });
 });
 
+describe('batidas', () => {
+  /** Corrida já largada com os dois carros parados em cima do mesmo cruzamento. */
+  function atCrossing(trackId: string, collisions = true) {
+    const t = buildTrack(TRACKS.find((d) => d.id === trackId)!);
+    const race = new Race(t, { totalLaps: 5, cars: 2, collisions });
+    while (race.state.phase === 'countdown') race.step([0, 0]);
+    const c = t.crossings.find((x) => x.laneA === 0 && x.laneB === 1)!;
+    const [a, b] = race.state.cars;
+    a.s = c.sA - t.def.startLineAt + t.lanes[0].length;
+    b.s = c.sB - t.def.startLineAt + t.lanes[1].length;
+    a.immuneUntilS = b.immuneUntilS = 0;
+    return race;
+  }
+
+  it('dois carros juntos no cruzamento saem da pista', () => {
+    const race = atCrossing('oito');
+    race.step([0, 0]);
+    expect(race.state.events.filter((e) => e.type === 'crash' && e.cause === 'batida')).toHaveLength(2);
+    expect(race.state.cars.every((c) => c.off)).toBe(true);
+  });
+
+  it('não batem com a opção desligada', () => {
+    const race = atCrossing('oito', false);
+    race.step([0, 0]);
+    expect(race.state.cars.some((c) => c.off)).toBe(false);
+  });
+
+  it('não batem na ponte', () => {
+    const t = buildTrack(TRACKS.find((d) => d.id === 'viaduto')!);
+    const race = new Race(t, { totalLaps: 5, cars: 2 });
+    while (race.state.phase === 'countdown') race.step([0, 0]);
+    const c = t.crossings[0];
+    const cars = race.state.cars;
+    cars[c.laneA].s = c.sA - t.def.startLineAt + t.lanes[0].length;
+    cars[c.laneB].s = c.sB - t.def.startLineAt + t.lanes[0].length;
+    race.step([0, 0]);
+    expect(cars.some((car) => car.off)).toBe(false);
+  });
+
+  it('depois de bater, os dois voltam e não batem de novo no mesmo lugar', () => {
+    const race = atCrossing('oito');
+    const crashes = () => race.state.cars.reduce((n, c) => n + c.crashes, 0);
+    race.step([0, 0]);
+    expect(crashes()).toBe(2);
+    for (let i = 0; i < 3 / P.dt; i++) race.step([0.3, 0.3]);
+    expect(crashes()).toBe(2);
+    expect(race.state.cars.every((c) => !c.off && c.v > 0)).toBe(true);
+  });
+});
+
 describe('CPU', () => {
   function cpuRace(difficulty: Difficulty) {
     const race = new Race(track, { totalLaps: 3, cars: 2 });
@@ -105,6 +175,14 @@ describe('CPU', () => {
     const car = cpuRace(d);
     expect(car.laps).toBe(3);
     expect(car.crashes).toBe(0);
+  });
+
+  it.each(TRACKS.map((d) => [d.nome, d] as const))('%s: a CPU difícil termina sem sair', (_, def) => {
+    const race = new Race(buildTrack(def), { totalLaps: 2, cars: 2, collisions: false });
+    const cpu = new CpuDriver(race, 1, 'dificil', 3);
+    run(race, () => [0, cpu.read()], 400);
+    expect(race.state.cars[1].laps).toBe(2);
+    expect(race.state.cars[1].crashes).toBe(0);
   });
 
   it('o difícil é mais rápido que o fácil', () => {

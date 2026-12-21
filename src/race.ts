@@ -1,8 +1,11 @@
 import { DEFAULT_PHYSICS, cornerLimit, stepSpeed, type Physics } from './physics';
-import { poseAt, segmentAt, type Pose, type Track } from './track/geometry';
+import { poseAt, segmentAt, wrap, type Pose, type Track } from './track/geometry';
 
 /** Intervalo entre as luzes do semáforo (s). */
 export const LIGHT_INTERVAL = 0.75;
+
+/** Dois carros batem se ambos estiverem a menos disto do ponto de cruzamento. */
+export const COLLISION_RANGE = 14;
 
 export interface OffTrack {
   /** Tick em que saiu da pista. */
@@ -27,12 +30,14 @@ export interface CarState {
   bestLapTicks: number | null;
   finishedTick: number | null;
   crashes: number;
+  /** Ao voltar à pista, o carro não bate em ninguém até passar desta distância. */
+  immuneUntilS: number;
 }
 
 export type RaceEvent =
   | { type: 'light'; n: number }
   | { type: 'go' }
-  | { type: 'crash'; car: number }
+  | { type: 'crash'; car: number; cause: 'curva' | 'batida' }
   | { type: 'back'; car: number }
   | { type: 'lap'; car: number; ticks: number; best: boolean }
   | { type: 'finish'; winner: number };
@@ -56,6 +61,8 @@ export interface RaceOptions {
   totalLaps: number;
   cars: number;
   physics?: Physics;
+  /** Carros que se encontram num cruzamento saem da pista. Padrão: sim. */
+  collisions?: boolean;
 }
 
 export interface CarPose extends Pose {
@@ -66,9 +73,11 @@ export interface CarPose extends Pose {
 export class Race {
   readonly p: Physics;
   readonly state: RaceState;
+  readonly collisions: boolean;
 
   constructor(readonly track: Track, opts: RaceOptions) {
     this.p = opts.physics ?? DEFAULT_PHYSICS;
+    this.collisions = opts.collisions ?? true;
     if (opts.cars > track.lanes.length) throw new Error('Mais carros que faixas');
     this.state = {
       tick: 0,
@@ -87,6 +96,7 @@ export class Race {
         bestLapTicks: null,
         finishedTick: null,
         crashes: 0,
+        immuneUntilS: 0,
       })),
       winner: null,
       lights: 0,
@@ -146,6 +156,7 @@ export class Race {
         if ((st.tick - car.off.tick) * p.dt >= p.penalty) {
           car.off = null;
           car.v = 0;
+          car.immuneUntilS = car.s + 2 * COLLISION_RANGE;
           st.events.push({ type: 'back', car: i });
         }
         return;
@@ -157,13 +168,7 @@ export class Race {
       car.s += car.v * p.dt;
 
       const seg = segmentAt(lane, this.laneS(car));
-      if (car.v > cornerLimit(seg.radius, p)) {
-        const pose = poseAt(lane, this.laneS(car));
-        car.off = { tick: st.tick, x0: pose.x, y0: pose.y, heading0: pose.heading, v0: car.v, spinDir: seg.dir || 1 };
-        car.crashes++;
-        car.v = 0;
-        st.events.push({ type: 'crash', car: i });
-      }
+      if (car.v > cornerLimit(seg.radius, p)) this.knockOff(i, seg.dir || 1, 'curva');
 
       const lapsNow = Math.floor(car.s / lane.length);
       if (lapsNow > lapsBefore) {
@@ -184,6 +189,41 @@ export class Race {
         }
       }
     });
+
+    if (this.collisions && st.phase === 'racing') this.checkCollisions();
+  }
+
+  /** Tira o carro da pista: ele voa na direção em que estava e gira. */
+  private knockOff(i: number, spinDir: number, cause: 'curva' | 'batida'): void {
+    const st = this.state;
+    const car = st.cars[i];
+    const pose = poseAt(this.track.lanes[car.lane], this.laneS(car));
+    car.off = { tick: st.tick, x0: pose.x, y0: pose.y, heading0: pose.heading, v0: car.v, spinDir };
+    car.crashes++;
+    car.v = 0;
+    st.events.push({ type: 'crash', car: i, cause });
+  }
+
+  /** Dois carros no mesmo cruzamento ao mesmo tempo: os dois saem. */
+  private checkCollisions(): void {
+    const cars = this.state.cars;
+    const byLane = new Map(cars.map((c, i) => [c.lane, i]));
+    const near = (i: number, s: number) => {
+      const car = cars[i];
+      const len = this.track.lanes[car.lane].length;
+      const d = wrap(this.laneS(car) - s + len / 2, len) - len / 2;
+      return !car.off && car.s >= car.immuneUntilS && Math.abs(d) < COLLISION_RANGE;
+    };
+    for (const c of this.track.crossings) {
+      if (c.bridge) continue;
+      const a = byLane.get(c.laneA);
+      const b = byLane.get(c.laneB);
+      if (a === undefined || b === undefined) continue;
+      if (near(a, c.sA) && near(b, c.sB)) {
+        this.knockOff(a, 1, 'batida');
+        this.knockOff(b, -1, 'batida');
+      }
+    }
   }
 
   /** Onde desenhar o carro: na faixa, ou voando depois de sair. */

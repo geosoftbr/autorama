@@ -25,6 +25,20 @@
       <p class="sub">Dois jogadores, um celular. Cada um usa uma metade da tela.</p>
 
       <div class="linha">
+        <span class="rotulo">Pista</span>
+        <div class="seletor-pista">
+          <button id="pista-anterior" aria-label="Pista anterior">‹</button>
+          <div class="pista-info">
+            <canvas id="pista-miniatura" aria-hidden="true"></canvas>
+            <div>
+              <div id="pista-nome">Oito do Cerrado</div>
+              <div id="pista-detalhe" class="pista-detalhe">2 faixas</div>
+            </div>
+          </div>
+          <button id="pista-proxima" aria-label="Próxima pista">›</button>
+        </div>
+      </div>
+      <div class="linha">
         <span class="rotulo">Modo</span>
         <div class="grupo" data-opcao="modo">
           <button data-valor="2p">2 jogadores</button>
@@ -37,6 +51,13 @@
           <button data-valor="facil">Fácil</button>
           <button data-valor="medio">Médio</button>
           <button data-valor="dificil">Difícil</button>
+        </div>
+      </div>
+      <div class="linha">
+        <span class="rotulo">Batidas</span>
+        <div class="grupo" data-opcao="batidas">
+          <button data-valor="sim">Ligadas</button>
+          <button data-valor="nao">Desligadas</button>
         </div>
       </div>
       <div class="linha">
@@ -55,6 +76,7 @@
         <p>Encoste o dedo na sua metade da tela. <b>Quanto mais alto o dedo, mais acelera</b>; embaixo é 0%, soltar também é 0%.
           Nas curvas há uma velocidade-limite: passou dela, o carro sai da pista e fica 1,5 s fora. A linha tracejada no medidor mostra
           o acelerador que aguenta a próxima curva. Cada faixa passa por dentro numa curva e por fora na outra, então a pista é justa.</p>
+        <p>Com batidas ligadas, dois carros que passam juntos por um cruzamento saem da pista. Na ponte não há batida.</p>
         <p>No computador: segure <kbd>A</kbd> (vermelho) e <kbd>L</kbd> (azul).</p>
       </details>
       <p id="dica-instalar" class="dica" hidden>No iPhone: toque em <b>Compartilhar</b> › <b>Adicionar à Tela de Início</b> para jogar em tela cheia e offline.</p>

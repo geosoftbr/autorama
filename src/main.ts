@@ -3,8 +3,8 @@ import { CpuDriver, type Difficulty } from './ai';
 import { Sound } from './audio';
 import { KeyboardController, MaxController, TouchZones, type Controller } from './input';
 import { Race } from './race';
-import { CAR_COLORS, Renderer, formatTime, type Insets } from './render';
-import { buildTrack } from './track/geometry';
+import { CAR_COLORS, Renderer, drawThumbnail, formatTime, type Insets } from './render';
+import { buildTrack, type Track } from './track/geometry';
 import { TRACKS } from './track/tracks';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,10 +16,12 @@ interface Config {
   dificuldade: Difficulty;
   voltas: number;
   mudo: boolean;
+  pista: string;
+  batidas: 'sim' | 'nao';
 }
 
 const CONFIG_KEY = 'autorama.config.v1';
-const config: Config = { modo: '2p', dificuldade: 'medio', voltas: 5, mudo: false };
+const config: Config = { modo: '2p', dificuldade: 'medio', voltas: 5, mudo: false, pista: TRACKS[0].id, batidas: 'sim' };
 try {
   Object.assign(config, JSON.parse(localStorage.getItem(CONFIG_KEY) ?? '{}'));
 } catch {
@@ -48,9 +50,16 @@ document.addEventListener(
 
 // ---- Peças do jogo ----
 
-const track = buildTrack(TRACKS[0]);
+const tracks = new Map<string, Track>();
+/** Pista escolhida (montada uma vez e guardada). */
+function currentTrack(): Track {
+  const def = TRACKS.find((t) => t.id === config.pista) ?? TRACKS[0];
+  if (!tracks.has(def.id)) tracks.set(def.id, buildTrack(def));
+  return tracks.get(def.id)!;
+}
+
 const canvas = $<HTMLCanvasElement>('pista');
-const renderer = new Renderer(canvas, track);
+let renderer = new Renderer(canvas, currentTrack());
 const sound = new Sound();
 const touch = new TouchZones(canvas, 2);
 const keys = [new KeyboardController(['KeyA', 'ShiftLeft']), new KeyboardController(['KeyL', 'ShiftRight', 'ArrowUp'])];
@@ -88,8 +97,18 @@ layout();
 
 // ---- Corrida ----
 
+/** Troca o desenho de fundo quando a pista muda. */
+function useTrack(): void {
+  const track = currentTrack();
+  if (race?.track === track) return;
+  renderer = new Renderer(canvas, track);
+  layout();
+  race = new Race(track, { totalLaps: 1, cars: 2 });
+}
+
 function startRace(): void {
-  race = new Race(track, { totalLaps: config.voltas, cars: 2 });
+  useTrack();
+  race = new Race(currentTrack(), { totalLaps: config.voltas, cars: 2, collisions: config.batidas === 'sim' });
   if (config.modo === 'cpu') {
     // Contra a CPU, o jogador pode usar qualquer metade da tela.
     drivers = [
@@ -200,7 +219,7 @@ function frame(now: number): void {
 }
 
 // Corrida parada só para desenhar a pista atrás do menu.
-race = new Race(track, { totalLaps: 1, cars: 2 });
+race = new Race(currentTrack(), { totalLaps: 1, cars: 2 });
 names = ['Vermelho', 'Azul'];
 requestAnimationFrame(frame);
 document.addEventListener('visibilitychange', () => document.hidden && pause());
@@ -216,6 +235,18 @@ function refreshMenu(): void {
   });
   $('linha-dificuldade').hidden = config.modo !== 'cpu';
   $('voltas').textContent = String(config.voltas);
+  const track = currentTrack();
+  $('pista-nome').textContent = track.def.nome;
+  const bridges = track.crossings.filter((c) => c.bridge).length;
+  const crossings = track.crossings.length - bridges;
+  $('pista-detalhe').textContent = [
+    `${track.lanes.length} faixas`,
+    crossings ? `${crossings} cruzamento${crossings > 1 ? 's' : ''}` : '',
+    bridges ? 'ponte' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  drawThumbnail($<HTMLCanvasElement>('pista-miniatura'), track);
   $('btn-som').textContent = config.mudo ? '🔇' : '🔊';
 }
 
@@ -234,6 +265,15 @@ const changeLaps = (delta: number) => {
   saveConfig();
   refreshMenu();
 };
+const changeTrack = (delta: number) => {
+  const i = TRACKS.findIndex((t) => t.id === currentTrack().def.id);
+  config.pista = TRACKS[(i + delta + TRACKS.length) % TRACKS.length].id;
+  saveConfig();
+  useTrack();
+  refreshMenu();
+};
+$('pista-anterior').addEventListener('click', () => changeTrack(-1));
+$('pista-proxima').addEventListener('click', () => changeTrack(1));
 $('voltas-menos').addEventListener('click', () => changeLaps(-1));
 $('voltas-mais').addEventListener('click', () => changeLaps(1));
 $('btn-som').addEventListener('click', () => {

@@ -72,7 +72,7 @@ export class Renderer {
     const left = insets.left + METER_W + 12;
     const right = w - insets.right - METER_W - 12;
     const top = insets.top + 34;
-    const bottom = h - insets.bottom - 8;
+    const bottom = h - insets.bottom - BOTTOM_BAR - 6;
     const sx = (right - left) / (b.maxX - b.minX);
     const sy = (bottom - top) / (b.maxY - b.minY);
     this.scale = Math.max(0.1, Math.min(sx, sy));
@@ -219,17 +219,60 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** Placar embaixo: "1º ● Nome  2º ● Nome ...". */
+  private drawStandings(race: Race, hud: HudInfo, standings: number[]): void {
+    const ctx = this.ctx;
+    const y = this.h - this.insets.bottom - BOTTOM_BAR + 4;
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textBaseline = 'top';
+    const items = standings.map((i, k) => {
+      const car = race.state.cars[i];
+      const extra = car.off ? ' (fora)' : '';
+      return { i, text: `${k + 1}º ${hud.nomes[i]}${extra}` };
+    });
+    const gap = 18;
+    const dot = 12;
+    const widths = items.map((it) => dot + ctx.measureText(it.text).width);
+    const total = widths.reduce((a, b) => a + b, 0) + gap * (items.length - 1);
+    let x = this.w / 2 - total / 2;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    roundRect(ctx, x - 10, y - 4, total + 20, BOTTOM_BAR - 2, 8);
+    ctx.fill();
+    ctx.textAlign = 'left';
+    items.forEach((it, k) => {
+      ctx.fillStyle = CAR_COLORS[it.i];
+      ctx.beginPath();
+      ctx.arc(x + 4, y + 7, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.fillText(it.text, x + dot, y);
+      x += widths[k] + gap;
+    });
+  }
+
   private drawHud(race: Race, hud: HudInfo): void {
     const ctx = this.ctx;
     const st = race.state;
     const { insets, w, h } = this;
     ctx.textBaseline = 'top';
 
+    const standings = race.standings();
+    const position = (i: number) => standings.indexOf(i) + 1;
+
     st.cars.forEach((car, i) => {
+      if (car.off) {
+        const p = race.carPose(i);
+        ctx.font = '800 16px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText('SAIU!', this.ox + p.x * this.scale, this.oy + p.y * this.scale - 28);
+      }
+      // Medidor e painel lateral só para os dois primeiros carros (os jogadores).
+      if (i > 1) return;
       const isLeft = i === 0;
       const mx = isLeft ? insets.left + 8 : w - insets.right - 8 - METER_W;
       const my = insets.top + 40;
-      const mh = h - insets.bottom - 12 - my;
+      const mh = h - insets.bottom - BOTTOM_BAR - 12 - my;
 
       // Medidor de acelerador
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -278,21 +321,15 @@ export class Renderer {
       ctx.font = '700 15px system-ui, sans-serif';
       ctx.fillStyle = CAR_COLORS[i];
       const lap = Math.min(st.totalLaps, car.laps + (car.finishedTick === null ? 1 : 0));
-      ctx.fillText(`${hud.nomes[i]} · Volta ${lap}/${st.totalLaps}`, tx, insets.top + 8);
+      ctx.fillText(`${position(i)}º · ${hud.nomes[i]} · Volta ${lap}/${st.totalLaps}`, tx, insets.top + 8);
       ctx.font = '500 12px system-ui, sans-serif';
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       const best = car.bestLapTicks !== null ? car.bestLapTicks * race.p.dt : null;
       const last = car.lastLapTicks !== null ? car.lastLapTicks * race.p.dt : null;
       ctx.fillText(`Última ${formatTime(last)} · Melhor ${formatTime(best)}`, tx, insets.top + 27);
-
-      if (car.off) {
-        const p = race.carPose(i);
-        ctx.font = '800 16px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#ffd166';
-        ctx.fillText('SAIU!', this.ox + p.x * this.scale, this.oy + p.y * this.scale - 28);
-      }
     });
+
+    this.drawStandings(race, hud, standings);
 
     const cx = w / 2;
     const showLights = st.phase === 'countdown' || (st.phase === 'racing' && (st.tick - st.startTick) * race.p.dt < 1);
@@ -323,6 +360,9 @@ export class Renderer {
     }
   }
 }
+
+/** Altura reservada embaixo para o placar de posições. */
+const BOTTOM_BAR = 22;
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const rr = Math.min(r, w / 2, h / 2);

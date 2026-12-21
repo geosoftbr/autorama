@@ -233,6 +233,22 @@ export class Race {
     return { ...poseAt(this.track.lanes[car.lane], this.laneS(car)), off: false };
   }
 
+  /**
+   * Ordem dos carros na corrida (índices, do primeiro ao último):
+   * quem terminou primeiro na frente; depois, quem andou mais.
+   */
+  standings(): number[] {
+    const cars = this.state.cars;
+    return cars
+      .map((_, i) => i)
+      .sort((a, b) => {
+        const fa = cars[a].finishedTick ?? Infinity;
+        const fb = cars[b].finishedTick ?? Infinity;
+        if (fa !== fb) return fa - fb;
+        return cars[b].s - cars[a].s || a - b;
+      });
+  }
+
   /** Tempo de corrida desde o verde (s). */
   raceTime(): number {
     return Math.max(0, this.state.tick - this.state.startTick) * this.p.dt;

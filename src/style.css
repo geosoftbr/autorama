@@ -71,7 +71,7 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 10px;
   background: #08140ce0;
   backdrop-filter: blur(4px);
@@ -352,5 +352,32 @@ th {
 
   .seletor-pista > button {
     height: 42px;
+  }
+}
+
+/* ---- Opções do menu: uma coluna; duas em telas baixas (celular deitado) ---- */
+
+.opcoes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-height: 500px) {
+  .opcoes {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 8px 22px;
+    align-items: center;
+  }
+
+  .linha {
+    justify-self: end;
+  }
+
+  .linha.linha-pista {
+    grid-column: 1 / -1;
+    justify-self: center;
   }
 }

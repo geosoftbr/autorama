@@ -113,6 +113,32 @@ describe('corrida', () => {
   });
 });
 
+describe('posições', () => {
+  it('ordena por quem terminou primeiro e depois por distância', () => {
+    const t = buildTrack(TRACKS.find((d) => d.id === 'grande')!);
+    const race = new Race(t, { totalLaps: 3, cars: 4 });
+    const cars = race.state.cars;
+    cars[0].s = 100;
+    cars[1].s = 300;
+    cars[2].s = 200;
+    cars[3].s = 50;
+    expect(race.standings()).toEqual([1, 2, 0, 3]);
+    cars[3].finishedTick = 900;
+    cars[0].finishedTick = 950;
+    expect(race.standings()).toEqual([3, 0, 1, 2]);
+  });
+
+  it('corrida de 4 CPUs na pista de 4 faixas termina com um vencedor em 1º', () => {
+    const t = buildTrack(TRACKS.find((d) => d.id === 'grande')!);
+    const race = new Race(t, { totalLaps: 2, cars: 4 });
+    const levels: Difficulty[] = ['facil', 'medio', 'dificil', 'medio'];
+    const cpus = levels.map((d, i) => new CpuDriver(race, i, d, 11 + i));
+    run(race, () => cpus.map((c) => c.read()), 400);
+    expect(race.state.phase).toBe('finished');
+    expect(race.standings()[0]).toBe(race.state.winner);
+  });
+});
+
 describe('batidas', () => {
   /** Corrida já largada com os dois carros parados em cima do mesmo cruzamento. */
   function atCrossing(trackId: string, collisions = true) {

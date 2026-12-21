@@ -18,10 +18,12 @@ interface Config {
   mudo: boolean;
   pista: string;
   batidas: 'sim' | 'nao';
+  /** Carros na pista, contando os jogadores (limitado pelo número de faixas). */
+  carros: number;
 }
 
 const CONFIG_KEY = 'autorama.config.v1';
-const config: Config = { modo: '2p', dificuldade: 'medio', voltas: 5, mudo: false, pista: TRACKS[0].id, batidas: 'sim' };
+const config: Config = { modo: '2p', dificuldade: 'medio', voltas: 5, mudo: false, pista: TRACKS[0].id, batidas: 'sim', carros: 2 };
 try {
   Object.assign(config, JSON.parse(localStorage.getItem(CONFIG_KEY) ?? '{}'));
 } catch {
@@ -106,22 +108,35 @@ function useTrack(): void {
   race = new Race(track, { totalLaps: 1, cars: 2 });
 }
 
+/** Jogadores humanos no modo escolhido. */
+const humanCount = () => (config.modo === '2p' ? 2 : 1);
+
+/** Carros na corrida: pelo menos 2, no máximo um por faixa. */
+function carCount(): number {
+  return Math.max(2, Math.min(config.carros, currentTrack().lanes.length));
+}
+
 function startRace(): void {
   useTrack();
-  race = new Race(currentTrack(), { totalLaps: config.voltas, cars: 2, collisions: config.batidas === 'sim' });
-  if (config.modo === 'cpu') {
-    // Contra a CPU, o jogador pode usar qualquer metade da tela.
-    drivers = [
-      new MaxController([touch.controller(0), touch.controller(1), keys[0], keys[1]]),
-      new CpuDriver(race, 1, config.dificuldade, Date.now() & 0xffff),
-    ];
-    names = ['Você', 'CPU'];
+  const total = carCount();
+  const humans = humanCount();
+  race = new Race(currentTrack(), { totalLaps: config.voltas, cars: total, collisions: config.batidas === 'sim' });
+  if (humans === 1) {
+    // Sozinho contra a CPU, o jogador pode usar qualquer metade da tela.
+    drivers = [new MaxController([touch.controller(0), touch.controller(1), keys[0], keys[1]])];
+    names = ['Você'];
   } else {
     drivers = [new MaxController([touch.controller(0), keys[0]]), new MaxController([touch.controller(1), keys[1]])];
     names = ['Vermelho', 'Azul'];
   }
+  const cpus = total - humans;
+  const seed = Date.now() & 0xffff;
+  for (let k = 0; k < cpus; k++) {
+    drivers.push(new CpuDriver(race, humans + k, config.dificuldade, seed + k * 101));
+    names.push(cpus === 1 ? 'CPU' : `CPU ${k + 1}`);
+  }
   touch.releaseAll();
-  sound.setupEngines(2);
+  sound.setupEngines(total);
   showPanel(null);
   paused = false;
   accumulator = 0;
@@ -148,19 +163,21 @@ function showResult(): void {
   const winner = st.winner ?? 0;
   const title = $('vencedor');
   title.textContent =
-    config.modo === 'cpu' ? (winner === 0 ? 'Você venceu!' : 'A CPU venceu!') : `${names[winner]} venceu!`;
+    names[winner] === 'Você' ? 'Você venceu!' : names[winner] === 'CPU' ? 'A CPU venceu!' : `${names[winner]} venceu!`;
   title.style.color = CAR_COLORS[winner];
 
   const dt = race.p.dt;
-  const rows = st.cars
-    .map((car, i) => {
+  const rows = race
+    .standings()
+    .map((i, k) => {
+      const car = st.cars[i];
       const time =
         car.finishedTick !== null ? formatTime((car.finishedTick - st.startTick) * dt) : `${car.laps}/${st.totalLaps} voltas`;
       const best = formatTime(car.bestLapTicks !== null ? car.bestLapTicks * dt : null);
-      return `<tr><td style="color:${CAR_COLORS[i]};font-weight:700">${names[i]}</td><td>${time}</td><td>${best}</td><td>${car.crashes}</td></tr>`;
+      return `<tr><td>${k + 1}º</td><td style="color:${CAR_COLORS[i]};font-weight:700">${names[i]}</td><td>${time}</td><td>${best}</td><td>${car.crashes}</td></tr>`;
     })
     .join('');
-  $('tabela').innerHTML = `<tr><th></th><th>Tempo</th><th>Melhor volta</th><th>Saídas</th></tr>${rows}`;
+  $('tabela').innerHTML = `<tr><th></th><th></th><th>Tempo</th><th>Melhor volta</th><th>Saídas</th></tr>${rows}`;
 
   // Deixa ver os carros cruzarem a linha antes de mostrar o resultado.
   setTimeout(() => {
@@ -214,7 +231,7 @@ function frame(now: number): void {
   renderer.draw(race, {
     nomes: names,
     // Contra a CPU, o círculo do dedo aparece no medidor do jogador, seja qual for a metade usada.
-    zones: config.modo === 'cpu' ? [touch.zones[0].active ? touch.zones[0] : touch.zones[1], null] : touch.zones,
+    zones: humanCount() === 1 ? [touch.zones[0].active ? touch.zones[0] : touch.zones[1]] : touch.zones,
   });
 }
 
@@ -233,9 +250,15 @@ function refreshMenu(): void {
       b.classList.toggle('ativo', b.dataset.valor === config[key]);
     });
   });
-  $('linha-dificuldade').hidden = config.modo !== 'cpu';
-  $('voltas').textContent = String(config.voltas);
   const track = currentTrack();
+  const total = carCount();
+  const cpus = total - humanCount();
+  $('linha-dificuldade').hidden = cpus === 0;
+  $('linha-carros').hidden = track.lanes.length <= 2;
+  $('carros').textContent = String(total);
+  $('carros-detalhe').textContent =
+    humanCount() === 1 ? `você + ${cpus} CPU` : cpus ? `2 jogadores + ${cpus} CPU` : '2 jogadores';
+  $('voltas').textContent = String(config.voltas);
   $('pista-nome').textContent = track.def.nome;
   const bridges = track.crossings.filter((c) => c.bridge).length;
   const crossings = track.crossings.length - bridges;
@@ -274,6 +297,13 @@ const changeTrack = (delta: number) => {
 };
 $('pista-anterior').addEventListener('click', () => changeTrack(-1));
 $('pista-proxima').addEventListener('click', () => changeTrack(1));
+const changeCars = (delta: number) => {
+  config.carros = Math.max(2, Math.min(currentTrack().lanes.length, carCount() + delta));
+  saveConfig();
+  refreshMenu();
+};
+$('carros-menos').addEventListener('click', () => changeCars(-1));
+$('carros-mais').addEventListener('click', () => changeCars(1));
 $('voltas-menos').addEventListener('click', () => changeLaps(-1));
 $('voltas-mais').addEventListener('click', () => changeLaps(1));
 $('btn-som').addEventListener('click', () => {
@@ -291,7 +321,7 @@ $('btn-menu-pausa').addEventListener('click', () => showPanel('menu'));
 $('btn-pausa').addEventListener('click', pause);
 $('btn-continuar').addEventListener('click', () => {
   showPanel(null);
-  sound.setupEngines(2);
+  sound.setupEngines(race.state.cars.length);
   paused = false;
   lastFrame = performance.now();
 });

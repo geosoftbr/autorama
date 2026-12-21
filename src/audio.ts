@@ -10,6 +10,8 @@ export class Sound {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private engines: Engine[] = [];
+  /** Com mais carros, cada motor fica mais baixo para o total não estourar. */
+  private engineScale = 1;
   private noise: AudioBuffer | null = null;
   private muted = false;
 
@@ -41,6 +43,7 @@ export class Sound {
   setupEngines(count: number): void {
     this.stopEngines();
     if (!this.ctx || !this.master) return;
+    this.engineScale = 2 / Math.max(2, count);
     for (let i = 0; i < count; i++) {
       const osc = this.ctx.createOscillator();
       const osc2 = this.ctx.createOscillator();
@@ -79,11 +82,12 @@ export class Sound {
     const e = this.engines[i];
     if (!e || !this.ctx) return;
     const t = this.ctx.currentTime;
-    const freq = (i === 0 ? 70 : 82) + speed * 260;
+    const freq = 70 + 12 * i + speed * 260;
     e.osc.frequency.setTargetAtTime(freq, t, 0.03);
     e.osc2.frequency.setTargetAtTime(freq * 1.505, t, 0.03);
     e.filter.frequency.setTargetAtTime(400 + speed * 1800 + throttle * 600, t, 0.05);
-    e.gain.gain.setTargetAtTime(speed < 0.01 && throttle < 0.01 ? 0 : 0.05 + 0.1 * speed + 0.04 * throttle, t, 0.05);
+    const vol = speed < 0.01 && throttle < 0.01 ? 0 : (0.05 + 0.1 * speed + 0.04 * throttle) * this.engineScale;
+    e.gain.gain.setTargetAtTime(vol, t, 0.05);
   }
 
   light(): void {

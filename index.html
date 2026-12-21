@@ -24,7 +24,8 @@
       <h1>Autorama</h1>
       <p class="sub">Dois jogadores, um celular. Cada um usa uma metade da tela.</p>
 
-      <div class="linha">
+      <div class="opcoes">
+      <div class="linha linha-pista">
         <span class="rotulo">Pista</span>
         <div class="seletor-pista">
           <button id="pista-anterior" aria-label="Pista anterior">‹</button>
@@ -44,6 +45,15 @@
           <button data-valor="2p">2 jogadores</button>
           <button data-valor="cpu">Contra a CPU</button>
         </div>
+      </div>
+      <div class="linha" id="linha-carros">
+        <span class="rotulo">Carros</span>
+        <div class="stepper">
+          <button id="carros-menos" aria-label="Menos carros">−</button>
+          <output id="carros">2</output>
+          <button id="carros-mais" aria-label="Mais carros">+</button>
+        </div>
+        <span id="carros-detalhe" class="pista-detalhe"></span>
       </div>
       <div class="linha" id="linha-dificuldade">
         <span class="rotulo">CPU</span>
@@ -67,6 +77,8 @@
           <output id="voltas">5</output>
           <button id="voltas-mais" aria-label="Mais voltas">+</button>
         </div>
+      </div>
+
       </div>
 
       <button id="btn-correr" class="principal">Correr!</button>

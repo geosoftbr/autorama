@@ -1,3 +1,4 @@
+import { CAR_L, CAR_W, DEFAULT_LOOKS, drawCarBody, raceLooks, type CarLook } from './cars';
 import type { ZoneState } from './input';
 import { LIGHT_INTERVAL, type Race } from './race';
 import {
@@ -12,8 +13,7 @@ import {
   type Track,
 } from './track/geometry';
 
-export const CAR_COLORS = ['#e63946', '#2f80ed', '#ffd166', '#2bd96b'];
-const CAR_DARK = ['#8d1c26', '#174a8f', '#a3780f', '#137a3a'];
+
 /** Largura do medidor de acelerador (px). */
 const METER_W = 46;
 
@@ -42,6 +42,8 @@ export class Renderer {
   private bg: HTMLCanvasElement | null = null;
   /** Pontes, desenhadas por cima dos carros que passam embaixo. */
   private bridges: HTMLCanvasElement | null = null;
+  /** Aparência de cada carro (a cor também pinta o trilho da faixa dele). */
+  private looks: CarLook[] = raceLooks(DEFAULT_LOOKS, 4);
   private dpr = 1;
   private w = 0;
   private h = 0;
@@ -80,6 +82,27 @@ export class Renderer {
     this.oy = (top + bottom) / 2 - ((b.minY + b.maxY) / 2) * this.scale;
     this.bg = this.renderGround();
     this.bridges = this.renderBridges();
+  }
+
+  /** Troca a aparência dos carros (e redesenha os trilhos, que levam a cor de cada faixa). */
+  setLooks(looks: CarLook[]): void {
+    const key = (l: CarLook[]) => JSON.stringify(l);
+    if (key(looks) === key(this.looks)) return;
+    this.looks = looks;
+    if (this.w > 0) {
+      this.bg = this.renderGround();
+      this.bridges = this.renderBridges();
+    }
+  }
+
+  /** Cor do carro `i` (para o HUD). */
+  private color(i: number): string {
+    return this.looks[i]?.body ?? '#fff';
+  }
+
+  /** Cor do trilho de cada faixa: a do carro que corre nela; neutra se a faixa está vazia. */
+  private laneColors(): string[] {
+    return this.track.lanes.map((_, i) => this.looks[i]?.body ?? '#888');
   }
 
   draw(race: Race, hud: HudInfo): void {
@@ -132,6 +155,7 @@ export class Renderer {
       this.track,
       [samplePoints(this.center, 3)],
       this.track.lanes.map((lane) => [samplePoints(lane, 3)]),
+      this.laneColors(),
       false,
     );
     this.drawFinishLine(ctx);
@@ -149,6 +173,7 @@ export class Renderer {
       this.track,
       centerParts,
       this.track.lanes.map((lane) => levelRanges(lane).map(([a, b]) => samplePath(lane, a, b, 3))),
+      this.laneColors(),
       true,
     );
     return c;
@@ -187,35 +212,9 @@ export class Renderer {
     ctx.translate(pose.x, pose.y);
     ctx.rotate(pose.heading);
     ctx.scale(jump, jump);
-    const L = 26;
-    const W = 13;
-
     ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.fillRect(-L / 2 + 2 * jump, -W / 2 + 2.5 * jump, L, W);
-
-    ctx.fillStyle = '#111';
-    for (const [x, y] of [
-      [-L / 2 + 3, -W / 2 - 1.5],
-      [L / 2 - 8, -W / 2 - 1.5],
-      [-L / 2 + 3, W / 2 - 1.5],
-      [L / 2 - 8, W / 2 - 1.5],
-    ]) {
-      ctx.fillRect(x, y, 5, 3);
-    }
-
-    ctx.fillStyle = CAR_COLORS[i];
-    ctx.beginPath();
-    ctx.moveTo(-L / 2, -W / 2 + 1);
-    ctx.lineTo(L / 2 - 4, -W / 2 + 1.5);
-    ctx.quadraticCurveTo(L / 2 + 1, 0, L / 2 - 4, W / 2 - 1.5);
-    ctx.lineTo(-L / 2, W / 2 - 1);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = CAR_DARK[i];
-    ctx.fillRect(-4, -W / 2 + 3, 9, W - 6);
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(-L / 2 + 1, -1, L - 6, 2);
+    ctx.fillRect(-CAR_L / 2 + 2 * jump, -CAR_W / 2 + 2.5 * jump, CAR_L, CAR_W);
+    drawCarBody(ctx, this.looks[i] ?? DEFAULT_LOOKS[0]);
     ctx.restore();
   }
 
@@ -240,7 +239,7 @@ export class Renderer {
     ctx.fill();
     ctx.textAlign = 'left';
     items.forEach((it, k) => {
-      ctx.fillStyle = CAR_COLORS[it.i];
+      ctx.fillStyle = this.color(it.i);
       ctx.beginPath();
       ctx.arc(x + 4, y + 7, 4, 0, Math.PI * 2);
       ctx.fill();
@@ -279,7 +278,7 @@ export class Renderer {
       roundRect(ctx, mx, my, METER_W, mh, 10);
       ctx.fill();
       const fill = car.throttle * mh;
-      ctx.fillStyle = CAR_COLORS[i];
+      ctx.fillStyle = this.color(i);
       ctx.globalAlpha = 0.85;
       roundRect(ctx, mx + 4, my + mh - fill, METER_W - 8, Math.max(0, fill - 4), 7);
       ctx.fill();
@@ -319,7 +318,7 @@ export class Renderer {
       const tx = isLeft ? mx + METER_W + 10 : mx - 10;
       ctx.textAlign = isLeft ? 'left' : 'right';
       ctx.font = '700 15px system-ui, sans-serif';
-      ctx.fillStyle = CAR_COLORS[i];
+      ctx.fillStyle = this.color(i);
       const lap = Math.min(st.totalLaps, car.laps + (car.finishedTick === null ? 1 : 0));
       ctx.fillText(`${position(i)}º · ${hud.nomes[i]} · Volta ${lap}/${st.totalLaps}`, tx, insets.top + 8);
       ctx.font = '500 12px system-ui, sans-serif';
@@ -402,6 +401,7 @@ function drawSurface(
   track: Track,
   centerParts: Pose[][],
   laneParts: Pose[][][],
+  laneColors: string[],
   bridge: boolean,
 ): void {
   const width = track.def.width;
@@ -457,7 +457,7 @@ function drawSurface(
     ctx.strokeStyle = '#111';
     ctx.lineWidth = 3;
     strokeAll(parts);
-    ctx.strokeStyle = CAR_COLORS[i % CAR_COLORS.length];
+    ctx.strokeStyle = laneColors[i];
     ctx.globalAlpha = 0.55;
     ctx.lineWidth = 0.8;
     strokeAll(parts);

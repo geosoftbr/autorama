@@ -81,7 +81,10 @@
 
       </div>
 
-      <button id="btn-correr" class="principal">Correr!</button>
+      <div class="botoes-menu">
+        <button id="btn-correr" class="principal">Correr!</button>
+        <button id="btn-garagem" class="secundario">Garagem</button>
+      </div>
 
       <details class="ajuda">
         <summary>Como jogar</summary>
@@ -94,6 +97,32 @@
       <p id="dica-instalar" class="dica" hidden>No iPhone: toque em <b>Compartilhar</b> › <b>Adicionar à Tela de Início</b> para jogar em tela cheia e offline.</p>
 
       <button id="btn-som" class="icone canto" aria-label="Som">🔊</button>
+    </section>
+
+    <section id="garagem" class="painel" hidden>
+      <h2>Garagem</h2>
+      <div class="grupo" id="garagem-jogador">
+        <button data-jogador="0">Jogador 1</button>
+        <button data-jogador="1">Jogador 2</button>
+      </div>
+      <div class="garagem-corpo">
+        <canvas id="garagem-carro" aria-label="Carro escolhido"></canvas>
+        <div class="garagem-opcoes">
+          <div class="linha">
+            <span class="rotulo">Modelo</span>
+            <div class="grupo" id="garagem-modelo"></div>
+          </div>
+          <div class="linha">
+            <span class="rotulo">Cor</span>
+            <div class="cores" id="garagem-cor"></div>
+          </div>
+          <div class="linha">
+            <span class="rotulo">Detalhe</span>
+            <div class="cores" id="garagem-detalhe"></div>
+          </div>
+        </div>
+      </div>
+      <button id="btn-garagem-pronto" class="principal">Pronto</button>
     </section>
 
     <section id="pausa" class="painel" hidden>

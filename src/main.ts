@@ -3,7 +3,18 @@ import { CpuDriver, type Difficulty } from './ai';
 import { Sound } from './audio';
 import { KeyboardController, MaxController, TouchZones, type Controller } from './input';
 import { Race } from './race';
-import { CAR_COLORS, Renderer, drawThumbnail, formatTime, type Insets } from './render';
+import {
+  ACCENT_COLORS,
+  BODY_COLORS,
+  CAR_MODELS,
+  DEFAULT_LOOKS,
+  colorName,
+  drawCarBody,
+  raceLooks,
+  type CarLook,
+  type CarModel,
+} from './cars';
+import { Renderer, drawThumbnail, formatTime, type Insets } from './render';
 import { buildTrack, type Track } from './track/geometry';
 import { TRACKS } from './track/tracks';
 
@@ -20,14 +31,22 @@ interface Config {
   batidas: 'sim' | 'nao';
   /** Carros na pista, contando os jogadores (limitado pelo número de faixas). */
   carros: number;
+  /** Carro de cada jogador, escolhido na garagem. */
+  garagem: CarLook[];
 }
 
 const CONFIG_KEY = 'autorama.config.v1';
-const config: Config = { modo: '2p', dificuldade: 'medio', voltas: 5, mudo: false, pista: TRACKS[0].id, batidas: 'sim', carros: 2 };
+const config: Config = { modo: '2p', dificuldade: 'medio', voltas: 5, mudo: false, pista: TRACKS[0].id, batidas: 'sim', carros: 2, garagem: DEFAULT_LOOKS.map((l) => ({ ...l })) };
 try {
   Object.assign(config, JSON.parse(localStorage.getItem(CONFIG_KEY) ?? '{}'));
 } catch {
   /* configuração corrompida: usa o padrão */
+}
+// Garagem salva por uma versão antiga ou corrompida: volta ao padrão.
+const validLook = (l: CarLook | undefined) =>
+  !!l && CAR_MODELS.some((m) => m.id === l.model) && /^#[0-9a-f]{6}$/i.test(l.body) && /^#[0-9a-f]{6}$/i.test(l.accent);
+if (!Array.isArray(config.garagem) || config.garagem.length !== 2 || !config.garagem.every(validLook)) {
+  config.garagem = DEFAULT_LOOKS.map((l) => ({ ...l }));
 }
 const saveConfig = () => {
   try {
@@ -69,6 +88,7 @@ const keys = [new KeyboardController(['KeyA', 'ShiftLeft']), new KeyboardControl
 let race: Race;
 let drivers: Controller[] = [];
 let names: string[] = [];
+let looks: CarLook[] = raceLooks(config.garagem, 2);
 let paused = true;
 
 const unlockAudio = () => {
@@ -104,6 +124,7 @@ function useTrack(): void {
   const track = currentTrack();
   if (race?.track === track) return;
   renderer = new Renderer(canvas, track);
+  renderer.setLooks(looks);
   layout();
   race = new Race(track, { totalLaps: 1, cars: 2 });
 }
@@ -121,13 +142,15 @@ function startRace(): void {
   const total = carCount();
   const humans = humanCount();
   race = new Race(currentTrack(), { totalLaps: config.voltas, cars: total, collisions: config.batidas === 'sim' });
+  looks = raceLooks(config.garagem.slice(0, humans), total);
+  renderer.setLooks(looks);
   if (humans === 1) {
     // Sozinho contra a CPU, o jogador pode usar qualquer metade da tela.
     drivers = [new MaxController([touch.controller(0), touch.controller(1), keys[0], keys[1]])];
     names = ['Você'];
   } else {
     drivers = [new MaxController([touch.controller(0), keys[0]]), new MaxController([touch.controller(1), keys[1]])];
-    names = ['Vermelho', 'Azul'];
+    names = [colorName(looks[0].body), colorName(looks[1].body)];
   }
   const cpus = total - humans;
   const seed = Date.now() & 0xffff;
@@ -143,10 +166,10 @@ function startRace(): void {
   lastFrame = performance.now();
 }
 
-type Panel = 'menu' | 'pausa' | 'resultado';
+type Panel = 'menu' | 'pausa' | 'resultado' | 'garagem';
 
 function showPanel(panel: Panel | null): void {
-  for (const id of ['menu', 'pausa', 'resultado'] as Panel[]) $(id).hidden = id !== panel;
+  for (const id of ['menu', 'pausa', 'resultado', 'garagem'] as Panel[]) $(id).hidden = id !== panel;
   $('btn-pausa').hidden = panel !== null;
   if (panel !== null) sound.stopEngines();
 }
@@ -164,7 +187,7 @@ function showResult(): void {
   const title = $('vencedor');
   title.textContent =
     names[winner] === 'Você' ? 'Você venceu!' : names[winner] === 'CPU' ? 'A CPU venceu!' : `${names[winner]} venceu!`;
-  title.style.color = CAR_COLORS[winner];
+  title.style.color = looks[winner].body;
 
   const dt = race.p.dt;
   const rows = race
@@ -174,7 +197,7 @@ function showResult(): void {
       const time =
         car.finishedTick !== null ? formatTime((car.finishedTick - st.startTick) * dt) : `${car.laps}/${st.totalLaps} voltas`;
       const best = formatTime(car.bestLapTicks !== null ? car.bestLapTicks * dt : null);
-      return `<tr><td>${k + 1}º</td><td style="color:${CAR_COLORS[i]};font-weight:700">${names[i]}</td><td>${time}</td><td>${best}</td><td>${car.crashes}</td></tr>`;
+      return `<tr><td>${k + 1}º</td><td style="color:${looks[i].body};font-weight:700">${names[i]}</td><td>${time}</td><td>${best}</td><td>${car.crashes}</td></tr>`;
     })
     .join('');
   $('tabela').innerHTML = `<tr><th></th><th></th><th>Tempo</th><th>Melhor volta</th><th>Saídas</th></tr>${rows}`;
@@ -237,14 +260,16 @@ function frame(now: number): void {
 
 // Corrida parada só para desenhar a pista atrás do menu.
 race = new Race(currentTrack(), { totalLaps: 1, cars: 2 });
-names = ['Vermelho', 'Azul'];
+looks = raceLooks(config.garagem, 2);
+renderer.setLooks(looks);
+names = looks.map((l) => colorName(l.body));
 requestAnimationFrame(frame);
 document.addEventListener('visibilitychange', () => document.hidden && pause());
 
 // ---- Menu ----
 
 function refreshMenu(): void {
-  document.querySelectorAll<HTMLElement>('.grupo').forEach((group) => {
+  document.querySelectorAll<HTMLElement>('.grupo[data-opcao]').forEach((group) => {
     const key = group.dataset.opcao as keyof Config;
     group.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
       b.classList.toggle('ativo', b.dataset.valor === config[key]);
@@ -273,7 +298,7 @@ function refreshMenu(): void {
   $('btn-som').textContent = config.mudo ? '🔇' : '🔊';
 }
 
-document.querySelectorAll<HTMLElement>('.grupo').forEach((group) =>
+document.querySelectorAll<HTMLElement>('.grupo[data-opcao]').forEach((group) =>
   group.addEventListener('click', (e) => {
     const b = (e.target as Element).closest('button');
     if (!b) return;
@@ -314,6 +339,15 @@ $('btn-som').addEventListener('click', () => {
 });
 
 $('btn-correr').addEventListener('click', startRace);
+$('btn-garagem').addEventListener('click', openGarage);
+$('btn-garagem-pronto').addEventListener('click', () => {
+  // Mostra atrás do menu os carros dos jogadores parados na largada, já com a cara nova.
+  race = new Race(currentTrack(), { totalLaps: 1, cars: 2 });
+  looks = raceLooks(config.garagem, 2);
+  renderer.setLooks(looks);
+  names = looks.map((l) => colorName(l.body));
+  showPanel('menu');
+});
 $('btn-revanche').addEventListener('click', startRace);
 $('btn-reiniciar').addEventListener('click', startRace);
 $('btn-menu').addEventListener('click', () => showPanel('menu'));
@@ -343,4 +377,97 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
+}
+
+// ---- Garagem ----
+
+let garagePlayer = 0;
+
+function openGarage(): void {
+  showPanel('garagem');
+  refreshGarage();
+}
+
+function refreshGarage(): void {
+  const look = config.garagem[garagePlayer];
+  const other = config.garagem[1 - garagePlayer];
+
+  $('garagem-jogador')
+    .querySelectorAll<HTMLButtonElement>('button')
+    .forEach((b) => b.classList.toggle('ativo', Number(b.dataset.jogador) === garagePlayer));
+
+  const models = $('garagem-modelo');
+  models.replaceChildren(
+    ...CAR_MODELS.map((m) => {
+      const b = document.createElement('button');
+      b.textContent = m.nome;
+      b.classList.toggle('ativo', m.id === look.model);
+      b.addEventListener('click', () => updateLook({ model: m.id as CarModel }));
+      return b;
+    }),
+  );
+
+  const swatch = (nome: string, cor: string, ativo: boolean, onPick: () => void, takenBy?: string) => {
+    const b = document.createElement('button');
+    b.style.background = cor;
+    b.setAttribute('aria-label', nome);
+    b.title = takenBy ? `${nome} (escolhida pelo ${takenBy})` : nome;
+    b.classList.toggle('ativo', ativo);
+    b.disabled = !!takenBy;
+    b.addEventListener('click', onPick);
+    return b;
+  };
+  const otherName = `Jogador ${2 - garagePlayer}`;
+  $('garagem-cor').replaceChildren(
+    ...BODY_COLORS.map((c) =>
+      swatch(c.nome, c.cor, c.cor === look.body, () => updateLook({ body: c.cor }), c.cor === other.body ? otherName : undefined),
+    ),
+  );
+  $('garagem-detalhe').replaceChildren(
+    ...ACCENT_COLORS.map((c) => swatch(c.nome, c.cor, c.cor === look.accent, () => updateLook({ accent: c.cor }))),
+  );
+
+  drawGaragePreview($<HTMLCanvasElement>('garagem-carro'), look);
+}
+
+function updateLook(change: Partial<CarLook>): void {
+  config.garagem[garagePlayer] = { ...config.garagem[garagePlayer], ...change };
+  saveConfig();
+  refreshGarage();
+}
+
+$('garagem-jogador').addEventListener('click', (e) => {
+  const b = (e.target as Element).closest<HTMLButtonElement>('button');
+  if (!b) return;
+  garagePlayer = Number(b.dataset.jogador);
+  refreshGarage();
+});
+
+/** Carro grande sobre um pedaço de pista, para a garagem. */
+function drawGaragePreview(c: HTMLCanvasElement, look: CarLook): void {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = c.clientWidth;
+  const h = c.clientHeight;
+  c.width = Math.round(w * dpr);
+  c.height = Math.round(h * dpr);
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#3b3d42';
+  ctx.fillRect(0, 0, w, h);
+  // Trilho da faixa, na cor do carro
+  ctx.fillStyle = '#b8bcc4';
+  ctx.fillRect(0, h / 2 - 3.5, w, 7);
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, h / 2 - 1.5, w, 3);
+  ctx.fillStyle = look.body;
+  ctx.globalAlpha = 0.55;
+  ctx.fillRect(0, h / 2 - 0.5, w, 1);
+  ctx.globalAlpha = 1;
+  const scale = Math.min(w / 34, h / 20);
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-0.12);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.fillRect(-13 + 1.2, -6.5 + 1.6, 26, 13);
+  drawCarBody(ctx, look);
 }

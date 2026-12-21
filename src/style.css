@@ -381,3 +381,86 @@ th {
     justify-self: center;
   }
 }
+
+/* ---- Botões do menu ---- */
+
+.botoes-menu {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+button.secundario {
+  margin-top: 6px;
+  padding: 12px 22px;
+  border-radius: 14px;
+  background: #ffffff24;
+  font-weight: 700;
+  font-size: 17px;
+}
+
+/* ---- Garagem ---- */
+
+.garagem-corpo {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+#garagem-carro {
+  width: 240px;
+  height: 130px;
+  border-radius: 16px;
+}
+
+.garagem-opcoes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.garagem-opcoes .linha {
+  justify-self: auto;
+}
+
+.cores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  max-width: 300px;
+}
+
+.cores button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #ffffff40;
+}
+
+.cores button.ativo {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.cores button:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+@media (max-height: 380px) {
+  #garagem-carro {
+    width: 190px;
+    height: 104px;
+  }
+
+  .cores button {
+    width: 26px;
+    height: 26px;
+  }
+
+  .garagem-opcoes {
+    gap: 6px;
+  }
+}

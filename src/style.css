@@ -80,8 +80,27 @@ button {
   touch-action: pan-y;
 }
 
-h1 {
+/* Logo: "geosoft" pequeno em fonte monoespaçada, acima de "Autorama 27'" com o degradê. */
+h1.logo {
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+}
+
+.logo-marca {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: clamp(11px, 2.4vh, 16px);
+  font-weight: 500;
+  letter-spacing: 0.35em;
+  /* compensa o espaçamento depois da última letra, para ficar centralizado */
+  margin-right: -0.35em;
+  margin-bottom: 0.35em;
+  color: #ffffffb3;
+}
+
+.logo-nome {
   font-size: clamp(30px, 7vh, 52px);
   letter-spacing: 0.04em;
   background: linear-gradient(90deg, var(--vermelho), #ffd166, var(--azul));

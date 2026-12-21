@@ -1,7 +1,7 @@
 {
-  "name": "Autorama",
-  "short_name": "Autorama",
-  "description": "Autorama para dois jogadores no mesmo celular.",
+  "name": "geosoft Autorama 27'",
+  "short_name": "Autorama 27'",
+  "description": "Autorama para dois jogadores no mesmo celular ou contra a CPU.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",
@@ -9,5 +9,12 @@
   "orientation": "landscape",
   "background_color": "#15301f",
   "theme_color": "#15301f",
-  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

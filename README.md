@@ -1,4 +1,4 @@
-# Autorama
+# geosoft Autorama 27'
 
 Jogo de autorama para o navegador: dois jogadores no mesmo celular (cada um usa metade da tela) ou contra a CPU.
 Cinco pistas (uma com ponte e uma de 4 faixas), até 4 carros, batidas nos cruzamentos e garagem para escolher modelo e cores.

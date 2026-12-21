@@ -27,9 +27,10 @@ Cada push na branch `main` roda os testes, faz o build e publica no GitHub Pages
 | `src/track/tracks.ts` | Definição das pistas |
 | `src/cars.ts` | Modelos e cores dos carros, e o desenho de cada modelo |
 | `src/ai.ts` | Piloto da CPU e níveis de dificuldade |
-| `src/input.ts` | Controles: toque em metades da tela e teclado |
+| `src/input.ts` | Controles: toque em metades da tela (pela força ou pela altura do dedo) e teclado |
 | `src/render.ts` | Desenho da pista, das pontes, dos carros, do HUD e das miniaturas |
 | `src/audio.ts` | Sons sintetizados (motores, semáforo, batidas) |
+| `src/music.ts` | Tema 8 bits original, composto em texto e tocado ao vivo |
 | `vite.config.ts` | Build e geração do `sw.js` para jogar offline |
 
 ## Como criar uma pista

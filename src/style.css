@@ -240,6 +240,16 @@ button.icone {
   font-size: 14px;
 }
 
+.botoes-canto {
+  display: flex;
+  gap: 6px;
+}
+
+button.icone.desligado {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+
 .canto {
   position: absolute;
   top: calc(10px + var(--sat));

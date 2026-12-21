@@ -64,6 +64,14 @@
         </div>
       </div>
       <div class="linha">
+        <span class="rotulo">Acelerar</span>
+        <div class="grupo" data-opcao="acelerador">
+          <button data-valor="forca">Força</button>
+          <button data-valor="altura">Altura</button>
+        </div>
+        <span id="acelerador-detalhe" class="pista-detalhe"></span>
+      </div>
+      <div class="linha">
         <span class="rotulo">Batidas</span>
         <div class="grupo" data-opcao="batidas">
           <button data-valor="sim">Ligadas</button>
@@ -88,7 +96,10 @@
 
       <details class="ajuda">
         <summary>Como jogar</summary>
-        <p>Encoste o dedo na sua metade da tela. <b>Quanto mais alto o dedo, mais acelera</b>; embaixo é 0%, soltar também é 0%.
+        <p>Encoste o dedo na sua metade da tela. Com <b>Força do dedo</b>, <b>quanto mais forte você aperta, mais acelera</b>: um toque leve é 0%,
+          apertar com vontade é 100%, e o jogo se ajusta ao seu jeito de apertar nos primeiros toques. O celular mede a força pela pressão
+          (quando a tela tem esse sensor) ou pelo quanto o dedo se achata na tela. Se o aparelho não informar nada disso, o jogo usa a altura.
+          Com <b>Altura do dedo</b>, quanto mais alto o dedo, mais acelera; embaixo é 0%. Soltar é sempre 0%.
           Nas curvas há uma velocidade-limite: passou dela, o carro sai da pista e fica 1,5 s fora. A linha tracejada no medidor mostra
           o acelerador que aguenta a próxima curva. Cada faixa passa por dentro numa curva e por fora na outra, então a pista é justa.</p>
         <p>Com batidas ligadas, dois carros que passam juntos por um cruzamento saem da pista. Na ponte não há batida.</p>
@@ -96,7 +107,10 @@
       </details>
       <p id="dica-instalar" class="dica" hidden>No iPhone: toque em <b>Compartilhar</b> › <b>Adicionar à Tela de Início</b> para jogar em tela cheia e offline.</p>
 
-      <button id="btn-som" class="icone canto" aria-label="Som">🔊</button>
+      <div class="canto botoes-canto">
+        <button id="btn-musica" class="icone" aria-label="Música">🎵</button>
+        <button id="btn-som" class="icone" aria-label="Som">🔊</button>
+      </div>
     </section>
 
     <section id="garagem" class="painel" hidden>

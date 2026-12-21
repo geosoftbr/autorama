@@ -1,7 +1,7 @@
 import './style.css';
 import { CpuDriver, type Difficulty } from './ai';
 import { Sound } from './audio';
-import { KeyboardController, MaxController, TouchZones, type Controller } from './input';
+import { KeyboardController, MaxController, TouchZones, type Controller, type ThrottleMode } from './input';
 import { Race } from './race';
 import {
   ACCENT_COLORS,
@@ -33,10 +33,13 @@ interface Config {
   carros: number;
   /** Carro de cada jogador, escolhido na garagem. */
   garagem: CarLook[];
+  /** Acelerador pela força do dedo ou pela altura. */
+  acelerador: ThrottleMode;
+  musica: boolean;
 }
 
 const CONFIG_KEY = 'autorama.config.v1';
-const config: Config = { modo: '2p', dificuldade: 'medio', voltas: 5, mudo: false, pista: TRACKS[0].id, batidas: 'sim', carros: 2, garagem: DEFAULT_LOOKS.map((l) => ({ ...l })) };
+const config: Config = { modo: '2p', dificuldade: 'medio', voltas: 5, mudo: false, pista: TRACKS[0].id, batidas: 'sim', carros: 2, garagem: DEFAULT_LOOKS.map((l) => ({ ...l })), acelerador: 'forca', musica: true };
 try {
   Object.assign(config, JSON.parse(localStorage.getItem(CONFIG_KEY) ?? '{}'));
 } catch {
@@ -48,6 +51,8 @@ const validLook = (l: CarLook | undefined) =>
 if (!Array.isArray(config.garagem) || config.garagem.length !== 2 || !config.garagem.every(validLook)) {
   config.garagem = DEFAULT_LOOKS.map((l) => ({ ...l }));
 }
+if (config.acelerador !== 'forca' && config.acelerador !== 'altura') config.acelerador = 'forca';
+if (typeof config.musica !== 'boolean') config.musica = true;
 const saveConfig = () => {
   try {
     localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
@@ -83,6 +88,22 @@ const canvas = $<HTMLCanvasElement>('pista');
 let renderer = new Renderer(canvas, currentTrack());
 const sound = new Sound();
 const touch = new TouchZones(canvas, 2);
+touch.mode = config.acelerador;
+
+// Calibração da força do dedo, guardada para não recomeçar do zero a cada visita.
+const FORCE_KEY = 'autorama.forca.v1';
+try {
+  touch.gauge.load(JSON.parse(localStorage.getItem(FORCE_KEY) ?? 'null'));
+} catch {
+  /* calibração corrompida: começa do zero */
+}
+touch.onTouchEnd = () => {
+  try {
+    localStorage.setItem(FORCE_KEY, JSON.stringify(touch.gauge));
+  } catch {
+    /* sem armazenamento */
+  }
+};
 const keys = [new KeyboardController(['KeyA', 'ShiftLeft']), new KeyboardController(['KeyL', 'ShiftRight', 'ArrowUp'])];
 
 let race: Race;
@@ -91,6 +112,7 @@ let names: string[] = [];
 let looks: CarLook[] = raceLooks(config.garagem, 2);
 let paused = true;
 
+sound.setMusic(config.musica);
 const unlockAudio = () => {
   sound.unlock();
   sound.setMuted(config.mudo);
@@ -172,6 +194,8 @@ function showPanel(panel: Panel | null): void {
   for (const id of ['menu', 'pausa', 'resultado', 'garagem'] as Panel[]) $(id).hidden = id !== panel;
   $('btn-pausa').hidden = panel !== null;
   if (panel !== null) sound.stopEngines();
+  // Na corrida a música fica mais baixa, para ouvir os motores.
+  sound.setMusicLevel(panel === null ? 0.4 : 1);
 }
 
 function pause(): void {
@@ -296,6 +320,20 @@ function refreshMenu(): void {
     .join(' · ');
   drawThumbnail($<HTMLCanvasElement>('pista-miniatura'), track);
   $('btn-som').textContent = config.mudo ? '🔇' : '🔊';
+  $('btn-musica').classList.toggle('desligado', !config.musica);
+  $('btn-musica').setAttribute('aria-pressed', String(config.musica));
+  touch.mode = config.acelerador;
+  const status = touch.gauge.status();
+  $('acelerador-detalhe').textContent =
+    config.acelerador === 'altura'
+      ? ''
+      : status === 'pressao'
+        ? 'pressão detectada'
+        : status === 'tamanho'
+          ? 'pelo apoio do dedo'
+          : status === 'indisponivel'
+            ? 'sem sensor: usando a altura'
+            : 'aprende no 1º toque';
 }
 
 document.querySelectorAll<HTMLElement>('.grupo[data-opcao]').forEach((group) =>
@@ -331,6 +369,12 @@ $('carros-menos').addEventListener('click', () => changeCars(-1));
 $('carros-mais').addEventListener('click', () => changeCars(1));
 $('voltas-menos').addEventListener('click', () => changeLaps(-1));
 $('voltas-mais').addEventListener('click', () => changeLaps(1));
+$('btn-musica').addEventListener('click', () => {
+  config.musica = !config.musica;
+  sound.setMusic(config.musica);
+  saveConfig();
+  refreshMenu();
+});
 $('btn-som').addEventListener('click', () => {
   config.mudo = !config.mudo;
   sound.setMuted(config.mudo);

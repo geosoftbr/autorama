@@ -1,3 +1,5 @@
+import { Music } from './music';
+
 interface Engine {
   osc: OscillatorNode;
   osc2: OscillatorNode;
@@ -14,6 +16,9 @@ export class Sound {
   private engineScale = 1;
   private noise: AudioBuffer | null = null;
   private muted = false;
+  private music: Music | null = null;
+  private musicOn = true;
+  private musicLevel = 1;
 
   /** Precisa ser chamado num toque ou tecla (regra dos navegadores, principalmente no iPhone). */
   unlock(): void {
@@ -31,8 +36,30 @@ export class Sound {
       silent.connect(this.ctx.destination);
       silent.start(0);
       this.noise = this.makeNoise();
+      this.music = new Music(this.ctx, this.master);
+      this.music.setLevel(this.musicLevel);
+      if (this.musicOn) this.music.start();
+      // Aba escondida: pausa todo o som (o jogo também pausa).
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) void this.ctx?.suspend();
+        else void this.ctx?.resume();
+      });
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.ctx.state !== 'running' && !document.hidden) void this.ctx.resume();
+  }
+
+  /** Liga ou desliga a música (o resto do som continua). */
+  setMusic(on: boolean): void {
+    this.musicOn = on;
+    if (!this.music) return;
+    if (on) this.music.start();
+    else this.music.stop();
+  }
+
+  /** Volume da música: 1 nos menus, mais baixo na corrida. */
+  setMusicLevel(level: number): void {
+    this.musicLevel = level;
+    this.music?.setLevel(level);
   }
 
   setMuted(muted: boolean): void {

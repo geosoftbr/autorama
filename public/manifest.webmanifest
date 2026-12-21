@@ -1,0 +1,13 @@
+{
+  "name": "Autorama",
+  "short_name": "Autorama",
+  "description": "Autorama para dois jogadores no mesmo celular.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#15301f",
+  "theme_color": "#15301f",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
